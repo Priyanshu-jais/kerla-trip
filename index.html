@@ -113,6 +113,10 @@ td small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
 .tx{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--leaf);border-radius:14px;padding:12px 14px;font-size:16px}
 .tx .ar{color:var(--mute)}.tx b.amt{margin-left:auto;font:800 22px/1 Fraunces,serif;white-space:nowrap}
 .sq{background:var(--leaf);border-radius:14px;padding:14px;color:var(--mute)}
+.hist{flex-basis:100%;list-style:none;margin:4px 0 0;padding:8px 0 0;border-top:1px dashed var(--line);font-size:14px;color:var(--mute)}
+.hist li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:3px 0}
+.hist li b{color:var(--ink);white-space:nowrap}.hist li b.m{color:var(--pink)}
+.hist small{display:block;font-size:13px}
 .ex{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .ex h3{font-size:19px}.ex .pay{font-size:15px;margin:2px 0}.ex .pay .z{color:var(--pink);font-weight:600}
 .ex .rt{text-align:right}.ex .rt b{display:block;font:800 22px/1.1 Fraunces,serif;white-space:nowrap}
@@ -159,7 +163,7 @@ const ICON={travel:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const PIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ok=u=>/^https:\/\//.test(u||'');
-const rs=n=>'₹'+Math.round(+n||0).toLocaleString('en-IN');
+const rs=n=>{n=Math.round((+n||0)*100)/100;return '₹'+n.toLocaleString('en-IN',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2})};
 let F={city:'all',kind:'all',status:'all',hide:false};
 try{Object.assign(F,JSON.parse(localStorage.getItem('kt-f')||'{}'))}catch(e){}
 const keep=()=>{try{localStorage.setItem('kt-f',JSON.stringify(F))}catch(e){}};
@@ -202,6 +206,14 @@ const PC=['#d4306c','#1b7b96','#2f7a52','#c27a12'];
 const people=()=>S.people||['Aarthi','Ayesha','Priyanshu','Uday'];
 const av=p=>{const i=people().indexOf(p);return `<span class="av" style="background:${PC[(i<0?0:i)%4]}">${esc((p||'?')[0])}</span>`};
 const sumv=o=>Object.values(o||{}).reduce((a,b)=>a+(+b||0),0);
+function pairs(){
+  const P=people(),K={};
+  for(const m of S.money){const sp=(m.split&&m.split.length)?m.split:P,pd=sumv(m.payers);if(!pd)continue;
+    const pos={};sp.forEach(p=>pos[p]=-pd/sp.length);for(const [p,v] of Object.entries(m.payers||{}))pos[p]=(pos[p]||0)+(+v||0);
+    const cr=Object.entries(pos).filter(([,v])=>v>.005),db=Object.entries(pos).filter(([,v])=>v<-.005),C=cr.reduce((a,[,v])=>a+v,0);
+    for(const [d,dv] of db)for(const [c,cv] of cr){const a=-dv*cv/C,ab=[d,c].sort(),k=ab.join('|');K[k]=K[k]||{ab,net:0,h:[]};K[k].net+=d===ab[0]?a:-a;K[k].h.push({what:m.what,from:d,to:c,v:a})}}
+  return Object.values(K).map(x=>x.net>=0?{from:x.ab[0],to:x.ab[1],v:x.net,h:x.h}:{from:x.ab[1],to:x.ab[0],v:-x.net,h:x.h}).filter(x=>x.v>.005).sort((x,y)=>y.v-x.v);
+}
 function ledger(){
   const P=people(),net={},cost={},paid={};P.forEach(p=>{net[p]=0;cost[p]=0;paid[p]=0});let T=0,R=0;
   for(const m of S.money){const t=+m.total||0,sp=(m.split&&m.split.length)?m.split:P,pd=sumv(m.payers);T+=t;R+=pd;
@@ -221,8 +233,9 @@ function money(){
   const L=ledger(),left=L.T-L.R;
   let h=`<div class="tot"><div><b>${rs(L.T)}</b><span>Trip spend so far</span></div><div><b>${rs(L.R)}</b><span>Paid</span></div><div><b>${rs(left)}</b><span>Not paid or not added yet</span></div></div>`;
   h+='<h2 class="grp">Who owes whom</h2>';
-  h+=L.tx.length?'<div class="set">'+L.tx.map(([a,b,v])=>`<div class="tx">${av(a)}<b>${esc(a)}</b><span class="ar">pays</span>${av(b)}<b>${esc(b)}</b><b class="amt">${rs(v)}</b></div>`).join('')+'</div>'
-    :'<p class="sq">Everyone is square right now. When one person pays for the group, add it to that cost with Edit and this will show who owes whom.</p>';
+  const PR=pairs();
+  h+=PR.length?'<p class="note" style="margin:0 0 10px">Everyone pays directly. Each line shows the cost and whose share it is.</p><div class="set">'+PR.map(x=>`<div class="tx">${av(x.from)}<b>${esc(x.from)}</b><span class="ar">pays</span>${av(x.to)}<b>${esc(x.to)}</b><b class="amt">${rs(x.v)}</b><ul class="hist">${x.h.map(e=>{const p=e.from===x.from;return `<li><span>${esc(e.what)}<small>${esc(e.to)} paid, ${esc(e.from)}'s share</small></span><b class="${p?'':'m'}">${p?'+':'−'} ${rs(e.v)}</b></li>`}).join('')}</ul></div>`).join('')+'</div>'
+    :'<p class="sq">Everyone is square right now.</p>';
   h+='<h2 class="grp">Each person</h2><div class="who">'+L.P.map(p=>{const n=L.net[p];return `<div class="pp">${av(p)}<b>${esc(p)}</b><span class="sm">Paid ${rs(L.paid[p])} · share ${rs(L.cost[p])}</span><span class="net ${n>.5?'pos':n<-.5?'neg':'zero'}">${n>.5?'Gets back '+rs(n):n<-.5?'Owes '+rs(-n):'All square'}</span></div>`}).join('')+'</div>';
   h+='<h2 class="grp">Costs</h2>'+S.money.map(m=>{const t=+m.total||0,d=t-sumv(m.payers),sp=(m.split&&m.split.length)?m.split:people();return `<div class="ex"><div><h3>${esc(m.what)}</h3><p class="pay">${payLine(m)}</p><div class="sp">${sp.length===people().length?'<span>Split 4 ways</span>':sp.map(p=>`<span>${esc(p)}</span>`).join('')}</div></div><div class="rt"><b>${rs(t)}</b>${d>.5?`<span class="due">${rs(d)} still to pay</span>`:''}</div>${m.note?`<small>${esc(m.note)}</small>`:''}<div class="act"><button class="btn ghost" data-edit="money:${esc(m.id)}">Edit</button></div></div>`}).join('');
   return h+'<p class="note">Shares only count money that has been paid. Unpaid balances, like hotel payments at check-in, show once someone pays and you add it.</p><button class="btn add" data-add="money">+ Add a cost</button>';
